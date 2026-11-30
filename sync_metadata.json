@@ -1,44 +1,44 @@
 {
   "historico_sincronizado_en": "2026-08-13T10:19:18+02:00",
-  "feed_incremental_sincronizado_en": "2026-11-29T17:06:43.541435+01:00",
-  "feed_incremental_actualizado_hasta": "2026-11-28T20:02:44.483+01:00",
+  "feed_incremental_sincronizado_en": "2026-11-30T02:11:23.490557+01:00",
+  "feed_incremental_actualizado_hasta": "2026-11-29T20:02:51.461+01:00",
   "feed_incremental_ultima_ejecucion": {
     "modo": "incremental",
-    "sincronizado_en": "2026-11-29T17:06:43.541435+01:00",
-    "feed_actualizado": "2026-11-28T20:02:44.483+01:00",
+    "sincronizado_en": "2026-11-30T02:11:23.490557+01:00",
+    "feed_actualizado": "2026-11-29T20:02:51.461+01:00",
     "checkpoint_anterior": "2026-11-28T19:02:44.483000+00:00",
-    "checkpoint_menores_anterior": "2026-11-28T02:11:24.227000+00:00",
-    "paginas": 18,
-    "versiones_leidas": 8174,
-    "ids_revisados": 8089,
+    "checkpoint_menores_anterior": "2026-11-29T02:02:09.717000+00:00",
+    "paginas": 14,
+    "versiones_leidas": 6420,
+    "ids_revisados": 6326,
     "insertadas": 0,
-    "actualizadas": 0,
-    "sin_cambios": 206,
+    "actualizadas": 3,
+    "sin_cambios": 183,
     "versiones_anteriores_ignoradas": 0,
-    "ubicaciones_heredadas": 169,
+    "ubicaciones_heredadas": 154,
     "bajas": 0,
-    "descartadas_filtro": 7883,
+    "descartadas_filtro": 6140,
     "descartadas_por_motivo": {
-      "cpv_fuera_71_45": 4744,
+      "cpv_fuera_71_45": 3929,
       "fecha_relevante_anterior_inicio_base": 24,
-      "fuera_comunitat_valenciana": 1193,
-      "sin_cpv": 1922
+      "fuera_comunitat_valenciana": 1068,
+      "sin_cpv": 1119
     },
     "cuarentena_revisada": 0,
     "cuarentena_total": 46,
     "reincorporadas_incompletas": 0,
     "conciliacion": {
-      "ids_revisados": 8089,
-      "ids_conciliados": 8089,
+      "ids_revisados": 6326,
+      "ids_conciliados": 6326,
       "cuadra": true
     },
     "total": 21763,
     "duplicados": 0,
     "feed_menores_actualizado": "2026-11-29T03:02:09.717+01:00",
-    "versiones_menores_leidas": 4597
+    "versiones_menores_leidas": 2609
   },
   "feed_menores_actualizado_hasta": "2026-11-29T03:02:09.717+01:00",
-  "feed_menores_sincronizado_en": "2026-11-29T17:06:43.541435+01:00",
+  "feed_menores_sincronizado_en": "2026-11-30T02:11:23.490557+01:00",
   "historico_licitaciones_2025_cargado": true,
   "historico_licitaciones_2025_cargado_en": "2026-08-21T00:45:57.318472+02:00"
 }
