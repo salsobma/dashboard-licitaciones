@@ -1,44 +1,44 @@
 {
   "historico_sincronizado_en": "2026-08-13T10:19:18+02:00",
-  "feed_incremental_sincronizado_en": "2026-12-07T02:05:24.988966+01:00",
+  "feed_incremental_sincronizado_en": "2026-12-07T21:36:30.085597+01:00",
   "feed_incremental_actualizado_hasta": "2026-11-30T20:15:26.312+01:00",
   "feed_incremental_ultima_ejecucion": {
     "modo": "incremental",
-    "sincronizado_en": "2026-12-07T02:05:24.988966+01:00",
+    "sincronizado_en": "2026-12-07T21:36:30.085597+01:00",
     "feed_actualizado": "2026-11-30T20:15:26.312+01:00",
     "checkpoint_anterior": "2026-11-30T19:15:26.312000+00:00",
     "checkpoint_menores_anterior": "2026-12-06T02:08:21.670000+00:00",
-    "paginas": 18,
-    "versiones_leidas": 8347,
-    "ids_revisados": 8128,
-    "insertadas": 0,
+    "paginas": 19,
+    "versiones_leidas": 8898,
+    "ids_revisados": 8679,
+    "insertadas": 34,
     "actualizadas": 0,
     "sin_cambios": 216,
     "versiones_anteriores_ignoradas": 0,
     "ubicaciones_heredadas": 173,
     "bajas": 0,
-    "descartadas_filtro": 7912,
+    "descartadas_filtro": 8429,
     "descartadas_por_motivo": {
-      "cpv_fuera_71_45": 5284,
+      "cpv_fuera_71_45": 5730,
       "fecha_relevante_anterior_inicio_base": 26,
-      "fuera_comunitat_valenciana": 1169,
-      "sin_cpv": 1433
+      "fuera_comunitat_valenciana": 1191,
+      "sin_cpv": 1482
     },
     "cuarentena_revisada": 0,
     "cuarentena_total": 46,
     "reincorporadas_incompletas": 0,
     "conciliacion": {
-      "ids_revisados": 8128,
-      "ids_conciliados": 8128,
+      "ids_revisados": 8679,
+      "ids_conciliados": 8679,
       "cuadra": true
     },
-    "total": 21957,
+    "total": 21991,
     "duplicados": 0,
-    "feed_menores_actualizado": "2026-12-06T03:08:21.670+01:00",
-    "versiones_menores_leidas": 4671
+    "feed_menores_actualizado": "2026-12-07T03:04:43.838+01:00",
+    "versiones_menores_leidas": 5222
   },
-  "feed_menores_actualizado_hasta": "2026-12-06T03:08:21.670+01:00",
-  "feed_menores_sincronizado_en": "2026-12-07T02:05:24.988966+01:00",
+  "feed_menores_actualizado_hasta": "2026-12-07T03:04:43.838+01:00",
+  "feed_menores_sincronizado_en": "2026-12-07T21:36:30.085597+01:00",
   "historico_licitaciones_2025_cargado": true,
   "historico_licitaciones_2025_cargado_en": "2026-08-21T00:45:57.318472+02:00"
 }
