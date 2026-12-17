@@ -1,10 +1,10 @@
 {
   "historico_sincronizado_en": "2026-08-13T10:19:18+02:00",
-  "feed_incremental_sincronizado_en": "2026-12-16T18:58:24.762436+01:00",
+  "feed_incremental_sincronizado_en": "2026-12-17T01:49:12.104470+01:00",
   "feed_incremental_actualizado_hasta": "2026-12-14T20:18:15.580+01:00",
   "feed_incremental_ultima_ejecucion": {
     "modo": "incremental",
-    "sincronizado_en": "2026-12-16T18:58:24.762436+01:00",
+    "sincronizado_en": "2026-12-17T01:49:12.104470+01:00",
     "feed_actualizado": "2026-12-14T20:18:15.580+01:00",
     "checkpoint_anterior": "2026-12-14T19:18:15.580000+00:00",
     "checkpoint_menores_anterior": "2026-12-16T02:08:12.811000+00:00",
@@ -39,7 +39,7 @@
     "versiones_menores_leidas": 5236
   },
   "feed_menores_actualizado_hasta": "2026-12-16T03:08:12.811+01:00",
-  "feed_menores_sincronizado_en": "2026-12-16T18:58:24.762436+01:00",
+  "feed_menores_sincronizado_en": "2026-12-17T01:49:12.104470+01:00",
   "historico_licitaciones_2025_cargado": true,
   "historico_licitaciones_2025_cargado_en": "2026-08-21T00:45:57.318472+02:00"
 }
