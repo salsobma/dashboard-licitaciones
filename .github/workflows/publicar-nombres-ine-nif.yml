@@ -1,0 +1,60 @@
+name: Publicar nombres únicos por INE y NIF
+on:
+  push:
+    branches:
+      - publicacion-nombres-ine-nif
+permissions:
+  contents: write
+concurrency:
+  group: sincronizar-radar-licitaciones
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validar y publicar normalización de nombres
+        shell: bash
+        run: |
+          set -euo pipefail
+          CANDIDATO="$(git rev-parse HEAD)"
+          BASE="151434409d69dc9f786543649b88b39a471af923"
+          git fetch origin main respaldo-nomenclatura-20261220
+          test "$(git rev-parse origin/main)" = "$BASE"
+          test "$(git rev-parse origin/respaldo-nomenclatura-20261220)" = "$BASE"
+          git switch --detach "$BASE"
+          git restore --source="$CANDIDATO" --worktree -- normalizar_nombres.py test_normalizar_nombres.py sincronizar_licitaciones.py
+          python -m pip install pandas openpyxl requests
+          python -m unittest -q test_normalizar_nombres test_municipios_ejecucion test_sincronizacion_auditoria
+          python normalizar_nombres.py --origen licitaciones.db --copia licitaciones_normalizada.db > nomenclatura_resultado.json
+          cat nomenclatura_resultado.json
+          python normalizar_nombres.py --origen licitaciones_normalizada.db --copia licitaciones_segunda_pasada.db > nomenclatura_segunda.json
+          python - <<'PY'
+          import json, sqlite3
+          with open('nomenclatura_resultado.json') as f:
+              stats = json.load(f)
+          for k,v in {'municipios_ine':123,'municipios_marcador':308,'fichas_adjudicatario_normalizadas':3956}.items():
+              assert stats.get(k)==v, stats
+          with open('nomenclatura_segunda.json') as f:
+              segunda=json.load(f)
+          assert not any(segunda.get(k) for k in ('municipios_ine','municipios_marcador','fichas_adjudicatario_normalizadas')), segunda
+          with sqlite3.connect('file:licitaciones_normalizada.db?mode=ro', uri=True) as db:
+              db.execute("ATTACH 'file:licitaciones.db?mode=ro' AS anterior")
+              assert list(db.execute('PRAGMA main.table_info(licitaciones)')) == list(db.execute('PRAGMA anterior.table_info(licitaciones)'))
+              assert list(db.execute("SELECT type,name,sql FROM main.sqlite_master ORDER BY type,name")) == list(db.execute("SELECT type,name,sql FROM anterior.sqlite_master ORDER BY type,name"))
+              assert db.execute('select count(*) from main.licitaciones').fetchone()==db.execute('select count(*) from anterior.licitaciones').fetchone()
+              assert db.execute("SELECT COUNT(*) FROM licitaciones WHERE municipio='Vila-real' AND expediente='1714/2026'").fetchone()[0]==1
+          PY
+          mv licitaciones_normalizada.db licitaciones.db
+          git add -- normalizar_nombres.py test_normalizar_nombres.py sincronizar_licitaciones.py licitaciones.db
+          git diff --cached --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Normaliza municipios por INE y adjudicatarios por NIF"
+          git push origin HEAD:refs/heads/main
