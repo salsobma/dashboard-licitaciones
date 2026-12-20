@@ -313,6 +313,12 @@ def extraer_ubicacion_detallada(
         "municipio": municipio,
         "provincia": provincia,
         "codigo_nuts": nuts,
+        # Evidencia original de ejecución, separada de la sede del órgano.
+        # Es transitoria: no forma parte del esquema SQLite.
+        "_ubicaciones_ejecucion": [
+            {"fuente": f, "codigo_postal": cp_lugar, "municipio": m, "provincia": p, "nuts": n}
+            for f, cp_lugar, m, p, n in candidatas if any((cp_lugar, m, p, n))
+        ],
         "municipio_organo": municipio_organo,
         "codigo_postal_organo": cp_organo,
         "municipio_fuente": fuente_municipio,
@@ -467,6 +473,7 @@ def fila_desde_entrada(entrada: ET.Element) -> dict[str, object] | None:
         "municipio": municipio,
         "provincia": provincia,
         "codigo_nuts": codigo_nuts,
+        "_ubicaciones_ejecucion": ubicacion["_ubicaciones_ejecucion"],
         "municipio_organo": ubicacion["municipio_organo"],
         "codigo_postal_organo": ubicacion["codigo_postal_organo"],
         "municipio_fuente": ubicacion["municipio_fuente"],

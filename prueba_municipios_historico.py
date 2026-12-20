@@ -1,0 +1,62 @@
+"""Simula la actualización histórica; nunca escribe en la base de origen."""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import sqlite3
+
+from municipios_ejecucion import CAMPOS, normaliza, resolver_municipio
+from sincronizar_licitaciones import cargar_maestro, catalogo_aliases_ine
+
+CAMPOS_EDITABLES = (*CAMPOS, "latitud", "longitud")
+
+
+def simular(origen, destino, inferidos=False):
+    origen, destino = Path(origen).resolve(), Path(destino).resolve()
+    if not origen.is_file():
+        raise FileNotFoundError(origen)
+    destino.touch(exist_ok=False)
+    with sqlite3.connect(origen.as_uri() + "?mode=ro", uri=True) as fuente, sqlite3.connect(destino) as copia:
+        fuente.backup(copia)
+        copia.row_factory = sqlite3.Row
+        catalogo, maestro = catalogo_aliases_ine(), cargar_maestro()
+        cont = Counter()
+        for row in fuente.execute("SELECT id FROM licitaciones ORDER BY id"):
+            fila = dict(copia.execute("SELECT * FROM licitaciones WHERE id=?", row).fetchone())
+            propuesta = resolver_municipio(fila, catalogo, maestro, historico=True, inferir_ayuntamiento=inferidos)
+            antes, despues = normaliza(fila.get("municipio")), normaliza(propuesta.get("municipio"))
+            cont["examinados"] += 1
+            if antes and not despues:
+                raise RuntimeError("La simulación no puede borrar municipios ya asignados")
+            if antes == despues or not despues:
+                cont["sin_cambio_municipal"] += 1
+                continue
+            campos = [(k, v) for k, v in propuesta.items() if k in CAMPOS_EDITABLES]
+            copia.execute(
+                "UPDATE licitaciones SET " + ", ".join(f"{k}=?" for k, _ in campos) + " WHERE id=?",
+                [v for _, v in campos] + [fila["id"]],
+            )
+            if antes:
+                cont["municipios_corregidos"] += 1
+            elif propuesta.get("municipio_confianza") == "baja":
+                cont["rellenos_por_ayuntamiento"] += 1
+            else:
+                cont["rellenos_por_titulo"] += 1
+        if copia.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise RuntimeError("La copia no supera la comprobación SQLite")
+        if fuente.execute("SELECT COUNT(*) FROM licitaciones").fetchone()[0] != copia.execute("SELECT COUNT(*) FROM licitaciones").fetchone()[0]:
+            raise RuntimeError("Cambió el número de expedientes")
+    return dict(cont)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--origen", type=Path, required=True)
+    parser.add_argument("--copia", type=Path, required=True)
+    parser.add_argument("--incluir-inferidos", action="store_true", help="También rellena huecos por ayuntamiento, con confianza baja")
+    args = parser.parse_args()
+    print(json.dumps(simular(args.origen, args.copia, args.incluir_inferidos), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -18,6 +18,7 @@ import pandas as pd
 import requests
 
 from feed_parser import bajas_desde_pagina, fila_desde_entrada, NAMESPACES
+from municipios_ejecucion import resolver_municipio
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -377,7 +378,8 @@ def completar_ambito_municipal(
 
 
 def evaluar_y_enriquecer(
-    fila: dict[str, object], maestro: dict[str, dict[str, object]]
+    fila: dict[str, object], maestro: dict[str, dict[str, object]], *,
+    anterior: dict[str, object] | None = None,
 ) -> tuple[dict[str, object] | None, str | None]:
     cpvs = [codigo.strip() for codigo in str(fila.get("cpv") or "").split(",")]
     if not any(cpvs):
@@ -423,7 +425,13 @@ def evaluar_y_enriquecer(
     # Normalizamos el campo para que filtros, mapas y graficos no mezclen la
     # sede del organo u otras etiquetas territoriales presentes en el XML.
     fila["comunidad_autonoma"] = "Comunitat Valenciana"
-    completar_ambito_municipal(fila, maestro)
+    if "_ubicaciones_ejecucion" in fila:
+        fila.update(resolver_municipio(
+            fila, catalogo_aliases_ine(), maestro, anterior=anterior,
+            inferir_ayuntamiento=False,
+        ))
+    else:
+        completar_ambito_municipal(fila, maestro)
 
     if origen == "contrato_menor":
         incidencias = []
@@ -816,7 +824,8 @@ def sincronizar(
             if heredar_ubicacion_anterior(fila, existente):
                 ubicaciones_heredadas += 1
 
-            fila_evaluada, motivo = evaluar_y_enriquecer(fila, maestro)
+            anterior = dict(zip(COLUMNAS_FUENTE, existente)) if existente else None
+            fila_evaluada, motivo = evaluar_y_enriquecer(fila, maestro, anterior=anterior)
             if fila_evaluada is None:
                 descartadas += 1
                 motivo = motivo or "motivo_desconocido"
