@@ -38,3 +38,10 @@ las novedades más recientes.
 
 La tarea también puede ejecutarse manualmente desde la pestaña **Actions** del
 repositorio mediante el flujo **Actualizar feed reciente**.
+
+La actualización comprueba por defecto las menciones de municipio de ejecución
+en el título. Cuando identifica un único municipio sin conflicto con el lugar
+oficial, usa su nombre y provincia del INE, antes del recurso al ayuntamiento.
+Los homónimos sin contexto geográfico y los ámbitos sin un único municipio no
+se asignan automáticamente. Se distingue el título de la información oficial
+de ejecución y de la sede del contratante.

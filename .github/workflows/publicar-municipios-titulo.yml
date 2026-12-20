@@ -1,0 +1,62 @@
+name: Publicar municipios de ejecución por título
+on:
+  push:
+    branches:
+      - publicacion-municipios-titulo
+permissions:
+  contents: write
+concurrency:
+  group: sincronizar-radar-licitaciones
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validar y publicar el histórico y la regla de actualización
+        shell: bash
+        run: |
+          set -euo pipefail
+          CANDIDATO="$(git rev-parse HEAD)"
+          BASE="157264024bbc3c15e82bf72aded506e8f1fb7c87"
+          git fetch origin main respaldo-ordinarias-diciembre-20261220
+          test "$(git rev-parse origin/main)" = "$BASE"
+          test "$(git rev-parse origin/respaldo-ordinarias-diciembre-20261220)" = "$BASE"
+          git switch --detach "$BASE"
+          git restore --source="$CANDIDATO" --worktree -- municipios_ejecucion.py prueba_municipios_historico.py test_municipios_ejecucion.py FEED_AUTOMATICO.md
+          python -m pip install pandas openpyxl requests
+          python -m unittest -q
+          python prueba_municipios_historico.py --origen licitaciones.db --copia licitaciones_municipios_prueba.db --solo-titulo
+          python - <<'PY'
+          import sqlite3
+          with sqlite3.connect("file:licitaciones_municipios_prueba.db?mode=ro", uri=True) as db:
+              db.execute("ATTACH 'file:licitaciones.db?mode=ro' AS anterior")
+              assert db.execute('pragma main.integrity_check').fetchone()[0] == 'ok'
+              assert list(db.execute('PRAGMA main.table_info(licitaciones)')) == list(db.execute('PRAGMA anterior.table_info(licitaciones)'))
+              mods = {'municipio','provincia','municipio_fuente','municipio_confianza','ambito_ubicacion','latitud','longitud'}
+              cols = ','.join('"'+x[1]+'"' for x in db.execute('PRAGMA main.table_info(licitaciones)') if x[1] not in mods)
+              for a,b in [('main','anterior'),('anterior','main')]:
+                  assert not db.execute(f'SELECT {cols} FROM {a}.licitaciones EXCEPT SELECT {cols} FROM {b}.licitaciones LIMIT 1').fetchone()
+                  assert not db.execute(f'SELECT * FROM {a}.cuarentena_licitaciones EXCEPT SELECT * FROM {b}.cuarentena_licitaciones LIMIT 1').fetchone()
+              assert not db.execute("""SELECT 1 FROM main.licitaciones a JOIN anterior.licitaciones b USING(id)
+                  WHERE trim(coalesce(b.municipio,''))<>'' AND coalesce(b.municipio_confianza,'')<>'baja'
+                  AND (a.municipio IS NOT b.municipio OR a.provincia IS NOT b.provincia) LIMIT 1""").fetchone()
+              assert not db.execute("""SELECT 1 FROM main.licitaciones a JOIN anterior.licitaciones b USING(id)
+                  WHERE trim(coalesce(b.municipio,''))<>'' AND trim(coalesce(a.municipio,''))='' LIMIT 1""").fetchone()
+              assert db.execute("""SELECT municipio,provincia FROM main.licitaciones
+                  WHERE expediente='5146/2026' AND titulo LIKE '%Torre del Rey%'""").fetchone() == ('Orpesa/Oropesa del Mar','Castellón/Castelló')
+              print("Total y sin municipio:", db.execute("""SELECT count(*),sum(trim(coalesce(municipio,''))='') FROM main.licitaciones""").fetchone())
+          PY
+          mv licitaciones_municipios_prueba.db licitaciones.db
+          git add -- municipios_ejecucion.py prueba_municipios_historico.py test_municipios_ejecucion.py FEED_AUTOMATICO.md licitaciones.db
+          git diff --cached --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Verifica municipio y provincia por título en cada actualización"
+          git push origin HEAD:refs/heads/main
