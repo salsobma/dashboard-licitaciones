@@ -426,7 +426,10 @@ def evaluar_y_enriquecer(
     # sede del organo u otras etiquetas territoriales presentes en el XML.
     fila["comunidad_autonoma"] = "Comunitat Valenciana"
     if "_ubicaciones_ejecucion" in fila:
-        fila.update(resolver_municipio(fila, catalogo_aliases_ine(), maestro, anterior=anterior))
+        fila.update(resolver_municipio(
+            fila, catalogo_aliases_ine(), maestro, anterior=anterior,
+            inferir_ayuntamiento=False,
+        ))
     else:
         completar_ambito_municipal(fila, maestro)
 

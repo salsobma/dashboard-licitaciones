@@ -3,8 +3,8 @@ La sincronización usa la ubicación explícita del XML antes de aplicar
 inferencias. Los códigos postales de sede no se usan como códigos de
 ejecución. Si no hay municipio explícito, puede usarse un código postal
 unívoco de ejecución o un lugar inequívoco en el objeto del expediente,
-normalizado con el catálogo INE. Como último recurso, para ayuntamientos
-se permite una inferencia de confianza baja cuando falta el municipio.
+normalizado con el catálogo INE. La inferencia municipal de confianza baja existe como opción de simulación,
+pero queda desactivada en la sincronización de esta primera fase.
 No se infiere la sede de un organismo supramunicipal. Los ámbitos
 múltiples o los conflictos quedan identificados; no se crea una tabla
 de lotes ni se altera la selección por CPV, importe o fecha.
