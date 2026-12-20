@@ -62,19 +62,15 @@ jobs:
             echo "nombre=sincronizacion incremental" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Ejecutar sincronizacion con reintentos
+      - name: Descargar ordinarias y menores de forma independiente
         shell: bash
         env:
           ARGUMENTO: ${{ steps.modo.outputs.argumento }}
         run: |
-          esperas=(0 120 300)
-          for indice in "${!esperas[@]}"; do
-            espera=${esperas[$indice]}
-            if [ "$espera" -gt 0 ]; then sleep "$espera"; fi
-            if python sincronizar_licitaciones.py $ARGUMENTO; then exit 0; fi
-          done
-          echo "La Plataforma no pudo sincronizarse tras tres intentos." >&2
-          exit 1
+          set -euo pipefail
+          args=()
+          if [ "$ARGUMENTO" = "--desde-inicio" ]; then args+=(--desde-inicio); fi
+          python sincronizar_licitaciones.py "${args[@]}"
 
       - name: Validar integridad de la base
         shell: bash
@@ -96,6 +92,9 @@ jobs:
           metadata = json.loads(open("sync_metadata.json", encoding="utf-8").read())
           resultado = metadata.get("feed_incremental_ultima_ejecucion", {})
           conciliacion = resultado.get("conciliacion", {})
+          fuentes = resultado.get("estado_fuentes", {})
+          if set(fuentes) != {"perfil_plataforma", "contrato_menor"}:
+              raise SystemExit("Falta el estado independiente de las fuentes.")
           print({
               "total": total,
               "duplicados": duplicados,
@@ -136,3 +135,26 @@ jobs:
           done
           echo "No se pudo publicar la base tras tres intentos." >&2
           exit 1
+
+
+      - name: Informar de la fecha y salud de cada fuente
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os
+          with open("sync_metadata.json", encoding="utf-8") as f:
+              metadata = json.load(f)
+          fuentes = metadata["estado_fuentes"]
+          lineas = ["### Fecha de datos por fuente", ""]
+          for clave, etiqueta in (("perfil_plataforma", "Ordinarias"), ("contrato_menor", "Menores")):
+              ficha = fuentes[clave]
+              marca = ficha.get("fecha_publicada_efectiva") or "sin fecha verificada"
+              estado = ficha["estado"]
+              lineas.append(f"- **{etiqueta}**: {estado}; datos publicados hasta {marca}; comprobada {ficha['consultada_en']}.")
+              if estado in {"error", "retroceso", "atrasada"}:
+                  print(f"::warning::{etiqueta}: {estado}. Última fecha publicada: {marca}.")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("\n".join(lineas) + "\n")
+          if not any(ficha["aplicable"] for ficha in fuentes.values()):
+              raise SystemExit("No pudo aplicarse ninguna fuente; se conserva el catálogo anterior.")
+          PY

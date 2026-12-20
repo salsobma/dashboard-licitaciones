@@ -114,12 +114,16 @@ def elegir(variantes):
         return None
     return nombre
 
-def normalizar_catalogo(conexion):
+def normalizar_catalogo(conexion, origenes=None):
     """Actualiza solo los dos campos de presentación; no confirma la transacción."""
     lector = conexion.cursor()
     lector.row_factory = sqlite3.Row
     idx=catalogo()
-    rows=[dict(row) for row in lector.execute("select id,municipio,provincia,codigo_nuts,adjudicatario,adjudicatarios_detalle,fecha_actualizacion from licitaciones order by id")]
+    extra = ",origen" if origenes is not None else ""
+    rows=[dict(row) for row in lector.execute(
+        "select id,municipio,provincia,codigo_nuts,adjudicatario,adjudicatarios_detalle,fecha_actualizacion"
+        + extra + " from licitaciones order by id"
+    )]
     rep=Counter(); names=defaultdict(dict)
     for r in rows:
         vistos=set()
@@ -141,6 +145,8 @@ def normalizar_catalogo(conexion):
             nifs_por_alias[texto(alias)].add(id)
     ids_aplicados=set()
     for r in rows:
+        if origenes is not None and r["origen"] not in origenes:
+            continue
         lm,reason=municipio(r,idx)
         if lm!=r['municipio']:
             conexion.execute("update licitaciones set municipio=? where id=?",(lm,r['id']))

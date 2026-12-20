@@ -1,40 +1,31 @@
-# Feed automático
+# Actualización del radar
 
-La sincronización incorpora las familias CPV 71 y CPV 45 para la Comunitat
-Valenciana, tanto en licitaciones ordinarias como en contratos menores.
+El catálogo SQLite incluye CPV 45 y 71 de la Comunitat Valenciana desde
+2025, sin filtro de importe. GitHub Actions sincroniza a las 07:00, 11:00,
+15:00 y 19:00 UTC. Los domingos se programa una auditoría histórica aparte.
 
-El feed reciente se descarga y valida mediante GitHub Actions con el cron UTC
-`0 7,11,15,19 * * *`. Durante el horario de verano peninsular corresponde a
-las 09:00, 13:00, 17:00 y 21:00 en España.
+## Fuentes independientes, una sola base
 
-`actualizar_feed_cache.py` descarga hasta cuatro páginas ATOM, valida todas las
-respuestas y genera `feed_cache/feed.json`. Los archivos existentes solo se
-sustituyen cuando el proceso completo termina correctamente. Si la Plataforma
-de Contratación falla, se conserva el último snapshot válido.
+- Ordinarias y contratos menores tienen descargas y puntos de continuación
+  independientes. Si una descarga falla, no se usan páginas parciales ni se
+  sobrescribe su fecha publicada. La otra fuente puede actualizarse.
+- Cada intento registra en «estado_fuentes» la hora en que se consultó la
+  fuente, la fecha que devolvió y la última fecha publicada en el catálogo.
+  Con 48 horas o más de retraso la fuente se marca como «atrasada». Una fecha
+  anterior a la ya publicada se rechaza; tampoco se sustituye por la hora del
+  intento. Las claves de fecha que usa el dashboard siguen existiendo.
+- Cuando la fuente responde, se retoma desde su último punto válido, con 48 h
+  de solape. Se concilian versiones por identificador y fecha de actualización.
+  Si el mismo identificador ya pertenece a la otra fuente, no se sobrescribe.
+- Los cambios se aplican y validan sobre una sola SQLite. Solo se publica si
+  concilia, mantiene la integridad y no hay duplicados. Si las dos descargas
+  fallan, se conserva el catálogo y queda constancia del fallo en GitHub.
 
-Si la primera consulta falla, el flujo realiza dos reintentos automáticos: uno
-tras 2 minutos y otro tras 5 minutos adicionales. GitHub solo marca la
-actualización como fallida y envía el aviso cuando han fallado los tres
-intentos. El tiempo máximo del proceso es de 30 minutos.
+La fecha del ZIP mensual o el resultado verde de GitHub no prueban cobertura.
+Para un hueco histórico que el feed ya no expone, hay que contrastar el archivo
+mensual oficial antes de reimportar. Esta separación no adelanta los datos
+si la Plataforma todavía sirve un feed viejo ni incorpora otra fuente.
 
-El dashboard lee el snapshot local y mantiene la consulta directa anterior
-únicamente como respaldo para un despliegue que todavía no tenga snapshot. La
-base histórica `licitaciones.db` y la interfaz no se modifican desde ese
-snapshot auxiliar.
+## Prueba sin publicar
 
-La base principal se sincroniza cuatro veces al día mediante el flujo
-**Sincronizar radar de licitaciones**. Cada domingo se ejecuta además una
-auditoría completa: licitaciones ordinarias desde el 1 de enero de 2025 y
-contratos menores desde el 1 de enero de 2025. Las fechas están configuradas
-independientemente para que cada fuente se revise hasta el inicio de su base.
-
-Mientras el histórico ordinario 2025 no esté cargado, se reintenta
-automáticamente la descarga del ZIP oficial todos los días a las 04:15 UTC
-(06:15 en horario de verano peninsular). Una respuesta HTML del cortafuegos
-nunca se acepta como ZIP ni altera la base. Cuando la descarga y la carga
-terminan correctamente se guarda un marcador permanente: los reintentos se
-detienen. Los registros se concilian por identificador y fecha sin reemplazar
-las novedades más recientes.
-
-La tarea también puede ejecutarse manualmente desde la pestaña **Actions** del
-repositorio mediante el flujo **Actualizar feed reciente**.
+\`python -m unittest -q test_fuentes_independientes test_sincronizacion_auditoria test_municipios_ejecucion test_normalizar_nombres\`

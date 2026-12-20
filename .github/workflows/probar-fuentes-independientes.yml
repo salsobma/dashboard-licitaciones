@@ -1,0 +1,36 @@
+name: Probar sincronización independiente del radar
+on:
+  push:
+    branches:
+      - pruebas-fuentes-independientes
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Probar recuperaciones, fechas y fallos de una sola fuente
+        run: |
+          python -m pip install pandas openpyxl requests
+          python -m unittest -v test_fuentes_independientes test_sincronizacion_auditoria test_municipios_ejecucion test_normalizar_nombres
+      - name: Ensayo real en una copia, sin publicar
+        shell: bash
+        run: |
+          cp licitaciones.db prueba_licitaciones.db
+          cp sync_metadata.json prueba_metadata.json
+          python sincronizar_licitaciones.py --db prueba_licitaciones.db --metadata prueba_metadata.json
+          python - <<'PY'
+          import json, sqlite3
+          with open('prueba_metadata.json', encoding='utf-8') as f:
+              metadata=json.load(f)
+          assert set(metadata['estado_fuentes'])=={'perfil_plataforma','contrato_menor'}
+          assert metadata['feed_incremental_ultima_ejecucion']['conciliacion']['cuadra']
+          with sqlite3.connect('file:prueba_licitaciones.db?mode=ro', uri=True) as db:
+              assert db.execute('pragma integrity_check').fetchone()[0]=='ok'
+          print(json.dumps(metadata['estado_fuentes'], ensure_ascii=False))
+          PY
