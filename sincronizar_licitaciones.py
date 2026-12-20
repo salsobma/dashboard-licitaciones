@@ -429,7 +429,7 @@ def evaluar_y_enriquecer(
     if "_ubicaciones_ejecucion" in fila:
         fila.update(resolver_municipio(
             fila, catalogo_aliases_ine(), maestro, anterior=anterior,
-            inferir_ayuntamiento=False,
+            inferir_ayuntamiento=True,
         ))
     else:
         completar_ambito_municipal(fila, maestro)
