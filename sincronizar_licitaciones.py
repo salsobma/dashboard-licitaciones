@@ -19,6 +19,7 @@ import requests
 
 from feed_parser import bajas_desde_pagina, fila_desde_entrada, NAMESPACES
 from municipios_ejecucion import resolver_municipio
+from normalizar_nombres import normalizar_catalogo
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -902,6 +903,7 @@ def sincronizar(
             )
             bajas_aplicadas += 1
 
+        nombres_normalizados = normalizar_catalogo(conexion)
         conexion.commit()
         total = conexion.execute("SELECT COUNT(*) FROM licitaciones").fetchone()[0]
         duplicados = conexion.execute(
@@ -937,6 +939,7 @@ def sincronizar(
         "cuarentena_revisada": cuarentena_revisada,
         "cuarentena_total": cuarentena_total,
         "reincorporadas_incompletas": reincorporadas_incompletas,
+        "nombres_normalizados": nombres_normalizados,
         "conciliacion": {
             "ids_revisados": len(ultimas),
             "ids_conciliados": conciliados,
