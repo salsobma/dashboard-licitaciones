@@ -11,7 +11,7 @@ from sincronizar_licitaciones import cargar_maestro, catalogo_aliases_ine
 CAMPOS_EDITABLES = (*CAMPOS, "latitud", "longitud")
 
 
-def simular(origen, destino, inferidos=False, solo_inferidos=False):
+def simular(origen, destino, inferidos=False, solo_inferidos=False, solo_titulo=False):
     origen, destino = Path(origen).resolve(), Path(destino).resolve()
     if not origen.is_file():
         raise FileNotFoundError(origen)
@@ -31,7 +31,18 @@ def simular(origen, destino, inferidos=False, solo_inferidos=False):
             if solo_inferidos and (antes or propuesta.get("municipio_fuente") != "organo_municipal_ultimo_recurso"):
                 cont["sin_cambio_municipal"] += 1
                 continue
-            if antes == despues or not despues:
+            if solo_titulo:
+                titular = propuesta.get("municipio_fuente") in {"titulo_municipio_unico", "titulo_contexto_explicito"}
+                if not titular or (antes and fila.get("municipio_confianza") != "baja"):
+                    cont["sin_cambio_municipal"] += 1
+                    continue
+                nueva_provincia = normaliza(propuesta.get("provincia"))
+                if despues and nueva_provincia != normaliza(fila.get("provincia")):
+                    vieja = normaliza(fila.get("provincia"))
+                    componentes = {normaliza(i) for i in str(propuesta.get("provincia") or "").split("/")}
+                    if vieja not in componentes:
+                        cont["provincias_completadas_o_corregidas"] += 1
+            if (antes == despues and (not solo_titulo or nueva_provincia == normaliza(fila.get("provincia")))) or not despues:
                 cont["sin_cambio_municipal"] += 1
                 continue
             campos = [(k, v) for k, v in propuesta.items() if k in CAMPOS_EDITABLES]
@@ -39,8 +50,10 @@ def simular(origen, destino, inferidos=False, solo_inferidos=False):
                 "UPDATE licitaciones SET " + ", ".join(f"{k}=?" for k, _ in campos) + " WHERE id=?",
                 [v for _, v in campos] + [fila["id"]],
             )
-            if antes:
+            if antes and antes != despues:
                 cont["municipios_corregidos"] += 1
+            elif antes:
+                cont["municipios_con_provincia_actualizada"] += 1
             elif propuesta.get("municipio_confianza") == "baja":
                 cont["rellenos_por_ayuntamiento"] += 1
             else:
@@ -58,8 +71,9 @@ def main():
     parser.add_argument("--copia", type=Path, required=True)
     parser.add_argument("--incluir-inferidos", action="store_true", help="También rellena huecos por ayuntamiento, con confianza baja")
     parser.add_argument("--solo-inferidos", action="store_true", help="Aplica solo inferencias municipales por ayuntamiento en fichas vacías")
+    parser.add_argument("--solo-titulo", action="store_true", help="Rellena huecos y revisa inferencias débiles por título")
     args = parser.parse_args()
-    print(json.dumps(simular(args.origen, args.copia, args.incluir_inferidos or args.solo_inferidos, args.solo_inferidos), ensure_ascii=False, indent=2))
+    print(json.dumps(simular(args.origen, args.copia, args.incluir_inferidos or args.solo_inferidos, args.solo_inferidos, args.solo_titulo), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

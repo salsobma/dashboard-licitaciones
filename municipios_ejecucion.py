@@ -5,7 +5,14 @@ import unicodedata
 
 PROVINCIAS = {"03": "Alicante/Alacant", "12": "Castellón/Castelló", "46": "Valencia/València"}
 NUTS = {"ES521": "03", "ES522": "12", "ES523": "46"}
-AMBIGUOS = {"real", "planes", "valencia", "alicante", "castellon"}
+CAPITALES = {"valencia", "alicante", "castellon"}
+HOMONIMOS_COMUNES = {"real", "planes", "silla", "oliva", "serra", "torre", "torres",
+                     "llosa", "salinas", "piles", "losa", "pina", "agost", "calles", "barracas",
+                     "san isidro", "sant isidre", "manises", "almassera", "miramar", "la font",
+                     "la vall", "la vila", "cabanes", "campello", "castello", "montesinos",
+                     "la nucia", "bellus", "fontanars", "la granja", "bolbaite"}
+AMBIGUOS = CAPITALES | HOMONIMOS_COMUNES
+LOCATIVO = re.compile(r"\b(?:en|a|del termino municipal de|t m de|t m|municipio de|localidad de)\s+$")
 MUNICIPAL = r"\b(?:ayuntamiento|ajuntament)\s+(?:de|del|d)\s+"
 SUPRAMUNICIPAL = re.compile(
     r"\b(?:diputacion|diputacio|mancomunidad|mancomunitat|conselleria|autoridad portuaria|"
@@ -55,6 +62,29 @@ def resolver_municipio(fila, catalogo, maestro, *, anterior=None, historico=Fals
         indice[m["municipio"]] for m in lugar.finditer(titulo)
         if m["municipio"] not in AMBIGUOS or m["contexto"] in {"municipio", "termino municipal", "localidad"}
     }
+
+    candidatos_titulo = set(lugares)
+    ubicacion_clara = set(lugares)
+    for m in menciones.finditer(titulo):
+        alias = m[1]
+        candidato = indice[alias]
+        antes = titulo[max(0, m.start() - 150):m.start()]
+        despues = titulo[m.end():].lstrip()
+        # Estas menciones nombran a un organismo, no el lugar de ejecución.
+        if re.search(r"\b(?:provincia|provincias|diputacion|diputacio|sede|puerto|port|aeropuerto|aeroport|universidad|universitat)(?:\s+(?:de|del|d))?\s+$", antes):
+            continue
+        if re.search(r"\b(?:avinguda(?: de l)?|calle|carrer|avenida|deposito|partida|barrio|barri|hotel|restaurante)\s+$", antes) or (
+            alias in HOMONIMOS_COMUNES and re.search(r"\b(?:tossal de|palau|palacio)\s+$", antes)
+        ):
+            continue
+        locativo = LOCATIVO.search(antes)
+        if alias in AMBIGUOS and not locativo and candidato not in lugares:
+            continue
+        if alias == "calles" and re.match(r"(?:de|del|que|y|municipales|adyacentes|principales|afectadas)\b", despues):
+            continue
+        candidatos_titulo.add(candidato)
+        if locativo or re.search(r"\b(?:edificio|hospital|centro|sede judicial|castillo|torre del rey)\s+(?:de|del|d)\s+$", antes):
+            ubicacion_clara.add(candidato)
 
     def asignar(nombre, provincia, fuente, confianza, cp=None):
         salida = dict(zip(CAMPOS, (nombre, provincia, fuente, confianza, "municipio_concreto")))
@@ -138,9 +168,11 @@ def resolver_municipio(fila, catalogo, maestro, *, anterior=None, historico=Fals
         if lugares and any(normaliza(x[0]) != normaliza(n) for x in lugares):
             return sin_unico("pendiente_identificar", "conflicto_ejecucion")
         return asignar(n, pr, "cp_ejecucion_univoco", "alta", cp)
-    if len(lugares) == 1:
+    if len(candidatos_titulo) == 1 and len(lugares) == 1:
         n, pr = next(iter(lugares))
         return asignar(n, PROVINCIAS[pr], "titulo_contexto_explicito", "alta")
+    if len(candidatos_titulo) > 1:
+        return sin_unico("varios_municipios", "ambito_por_titulo")
     if re.search(r"\b(?:red de carreteras|red local|ejes viarios|area de carreteras|carreteras)\b", titulo):
         if "diputacion" in organo or re.search(r"\bprovincia (?:de )?(?:alicante|valencia|castellon)\b", titulo):
             return sin_unico("ambito_provincial", "ambito_por_titulo")
@@ -150,6 +182,21 @@ def resolver_municipio(fila, catalogo, maestro, *, anterior=None, historico=Fals
         return sin_unico("ambito_autonomico", "ambito_por_titulo")
     if re.search(r"\bred tranviaria\b", titulo) and re.search(r"\blineas\s+\d", titulo):
         return sin_unico("pendiente_identificar", "tramos_no_identificados")
+    if len(candidatos_titulo) == 1 and not re.search(
+        r"\b(?:en|entre)\s+(?:valencia|alicante|castellon)\s+y\s+(?:murcia|albacete|cuenca|teruel|tarragona)\b|"
+        r"\bprovincias de\b|\by otros municipios\b|\bdana en valencia\b", titulo
+    ):
+        n, pr = next(iter(candidatos_titulo))
+        provincia_guardada = normaliza(fila.get("provincia"))
+        anteriores = {k for k, v in PROVINCIAS.items()
+                      if provincia_guardada in {normaliza(i) for i in [v, *v.split("/")]}}
+        contradiccion = bool(anteriores - {pr})
+        actual_debil = not actual or fila.get("municipio_confianza") == "baja"
+        anterior_debil = not previo or (anterior or {}).get("municipio_confianza") == "baja"
+        if (not contradiccion or (n, pr) in ubicacion_clara) and (
+            (historico and actual_debil) or (not historico and anterior_debil)
+        ):
+            return asignar(n, PROVINCIAS[pr], "titulo_municipio_unico", "media")
     if previo or (historico and actual):
         return sin_unico("pendiente_identificar", "ubicacion_anterior")
     municipal = busca_organo.search(organo)

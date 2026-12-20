@@ -94,6 +94,28 @@ class Municipios(unittest.TestCase):
         r = ejecutar("Centro de salud de Vila-real", municipio="Borriana", municipio_fuente="xml_proyecto", historico=True)
         self.assertEqual(r["municipio"], "Borriana")
 
+    def test_titulo_unico_activa_provincia_ine(self):
+        catalogo = CAT + [("oropesa del mar", "Orpesa/Oropesa del Mar", "12")]
+        fila = {"titulo": "Rehabilitación de la Torre del Rey de Oropesa del Mar fase I",
+                "organo_contratante": "Diputación de Castellón",
+                "provincia": "Valencia/València"}
+        r = resolver_municipio(fila, catalogo, CP, historico=True)
+        self.assertEqual((r["municipio"], r["provincia"], r["municipio_fuente"]),
+                         ("Orpesa/Oropesa del Mar", "Castellón/Castelló", "titulo_municipio_unico"))
+
+    def test_calles_y_agost_no_son_siempre_municipios(self):
+        catalogo = CAT + [("calles", "Calles", "46"), ("agost", "Agost", "03")]
+        for titulo in ("Destoconar alcorques de varias calles del municipio",
+                       "Servei de cartelleria per als mesos de juliol, agost i setembre"):
+            self.assertIsNone(resolver_municipio({"titulo": titulo}, catalogo, CP)["municipio"])
+
+    def test_titulo_unico_corrige_inferencia_debil(self):
+        resultado = ejecutar("Traslado de equipamiento del hospital de Burriana",
+                             "Generalitat Valenciana", municipio="Gandia",
+                             municipio_confianza="baja", historico=True)
+        self.assertEqual((resultado["municipio"], resultado["provincia"]),
+                         ("Borriana", "Castellón/Castelló"))
+
     def test_parser_separa_ejecucion_y_sede(self):
         root=ET.fromstring(
             f'<root xmlns:cac="{NAMESPACES["cac"]}" xmlns:cbc="{NAMESPACES["cbc"]}">'
