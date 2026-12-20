@@ -159,6 +159,21 @@ def resolver_municipio(fila, catalogo, maestro, *, anterior=None, historico=Fals
         if candidato:
             n, pr = candidato
             nuts = {NUTS.get(str(u.get("nuts") or "").upper()) for u in posiciones} - {None}
+            provincias = {
+                cod for u in posiciones for cod, etiqueta in PROVINCIAS.items()
+                if normaliza(u.get("provincia")) in {
+                    normaliza(etiqueta), *(normaliza(x) for x in etiqueta.split("/"))
+                }
+            }
+            if historico:
+                guardadas = {normaliza(x) for x in str(fila.get("provincia") or "").split("/")}
+                provincias.update(
+                    cod for cod, etiqueta in PROVINCIAS.items()
+                    if guardadas & {normaliza(x) for x in etiqueta.split("/")}
+                )
+                if cod_nuts := NUTS.get(str(fila.get("codigo_nuts") or "").upper()):
+                    nuts.add(cod_nuts)
+            nuts.update(provincias)
             otros = {indice[m] for m in menciones.findall(titulo) if m not in AMBIGUOS} - {candidato}
             if (not nuts or nuts == {pr}) and not otros:
                 return asignar(n, PROVINCIAS[pr], "organo_municipal_ultimo_recurso", "baja")

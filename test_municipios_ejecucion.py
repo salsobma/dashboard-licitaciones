@@ -74,6 +74,16 @@ class Municipios(unittest.TestCase):
         previo = {"municipio":"Gandia", "provincia":"Valencia/València", "municipio_fuente":"titulo_contexto_explicito"}
         self.assertEqual(ejecutar("Reparación de edificio municipal", "Alcaldía del Ayuntamiento de Oliva", anterior=previo)["municipio"], "Gandia")
 
+    def test_inferencia_no_contradice_provincia_historica(self):
+        r = ejecutar("Reparación de edificio municipal", "Alcaldía del Ayuntamiento de Oliva",
+                     provincia="Alicante/Alacant", codigo_nuts="ES521", historico=True)
+        self.assertIsNone(r["municipio"])
+
+    def test_inferencia_no_contradice_provincia_en_xml(self):
+        r = ejecutar("Reparación de edificio municipal", "Alcaldía del Ayuntamiento de Oliva",
+                     _ubicaciones_ejecucion=[{"provincia":"Castellón/Castelló"}])
+        self.assertIsNone(r["municipio"])
+
     def test_solo_comunidad_sin_sede(self):
         r = ejecutar("Plan Director de la Comunitat Valenciana","Conselleria de Presidencia",
                      _ubicaciones_ejecucion=[{"nuts":"ES52"}])

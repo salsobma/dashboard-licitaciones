@@ -11,7 +11,7 @@ from sincronizar_licitaciones import cargar_maestro, catalogo_aliases_ine
 CAMPOS_EDITABLES = (*CAMPOS, "latitud", "longitud")
 
 
-def simular(origen, destino, inferidos=False):
+def simular(origen, destino, inferidos=False, solo_inferidos=False):
     origen, destino = Path(origen).resolve(), Path(destino).resolve()
     if not origen.is_file():
         raise FileNotFoundError(origen)
@@ -28,6 +28,9 @@ def simular(origen, destino, inferidos=False):
             cont["examinados"] += 1
             if antes and not despues:
                 raise RuntimeError("La simulación no puede borrar municipios ya asignados")
+            if solo_inferidos and (antes or propuesta.get("municipio_fuente") != "organo_municipal_ultimo_recurso"):
+                cont["sin_cambio_municipal"] += 1
+                continue
             if antes == despues or not despues:
                 cont["sin_cambio_municipal"] += 1
                 continue
@@ -54,8 +57,9 @@ def main():
     parser.add_argument("--origen", type=Path, required=True)
     parser.add_argument("--copia", type=Path, required=True)
     parser.add_argument("--incluir-inferidos", action="store_true", help="También rellena huecos por ayuntamiento, con confianza baja")
+    parser.add_argument("--solo-inferidos", action="store_true", help="Aplica solo inferencias municipales por ayuntamiento en fichas vacías")
     args = parser.parse_args()
-    print(json.dumps(simular(args.origen, args.copia, args.incluir_inferidos), ensure_ascii=False, indent=2))
+    print(json.dumps(simular(args.origen, args.copia, args.incluir_inferidos or args.solo_inferidos, args.solo_inferidos), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
