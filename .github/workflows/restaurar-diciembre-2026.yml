@@ -1,0 +1,49 @@
+name: Restaurar copia validada diciembre 2026
+on:
+  push:
+    branches: [recuperacion-dic2026-23]
+    paths: ['.recovery/patch.bin']
+permissions:
+  contents: write
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reconstruir y validar copia exacta
+        run: |
+          python3 - <<'PY'
+          import hashlib, sqlite3, pathlib, zlib, struct, json, shutil
+          p=pathlib.Path('licitaciones.db')
+          original=p.read_bytes()
+          assert hashlib.sha256(original).hexdigest()=='cc71ea077a4690352973aea080e7bce662beb87fc3c8978a06d0d43ff4b98a2f'
+          result=bytearray(original)
+          result.extend(b'\0'*(49258496-len(result)))
+          patch=zlib.decompress(pathlib.Path('.recovery/patch.bin').read_bytes())
+          assert len(patch)==584*(4096+4)
+          for i in range(0,len(patch),4100):
+              offset=struct.unpack('>I',patch[i:i+4])[0]
+              assert offset%4096==0 and 0<=offset<=len(result)-4096
+              result[offset:offset+4096]=patch[i+4:i+4100]
+          assert hashlib.sha256(result).hexdigest()=='aa24b2ac035019367d191d51ca40953ad14c9513555f927ef2e59ac212dfb88e'
+          p.write_bytes(result)
+          shutil.copyfile('.recovery/metadata.json','sync_metadata.json')
+          with sqlite3.connect('file:licitaciones.db?mode=ro',uri=True) as db:
+              assert db.execute('pragma integrity_check').fetchone()[0]=='ok'
+              assert db.execute('select count(*) from licitaciones').fetchone()[0]==22695
+              assert db.execute('select count(distinct id) from licitaciones').fetchone()[0]==22695
+              assert db.execute("select count(*) from licitaciones where expediente='1524/2026' and municipio='Muro de Alcoy'").fetchone()[0]==1
+              assert db.execute("select count(*) from licitaciones where origen='contrato_menor'").fetchone()[0]==11500
+          assert json.load(open('sync_metadata.json'))['feed_incremental_ultima_ejecucion']['total']==22695
+          print('Validated SHA256, 22695 rows, 0 duplicates, Muro, 11500 minors')
+          PY
+      - name: Guardar exclusivamente en rama de recuperación
+        run: |
+          test "$GITHUB_REF" = refs/heads/recuperacion-dic2026-23
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- licitaciones.db sync_metadata.json
+          git diff --cached --stat
+          git commit -m "Restaurar datos verificados de diciembre de 2026"
+          git push origin HEAD:refs/heads/recuperacion-dic2026-23
