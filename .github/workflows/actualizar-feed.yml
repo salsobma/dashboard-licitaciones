@@ -1,6 +1,14 @@
 name: Sincronizar radar de licitaciones
 
 on:
+  # Un cambio en el sincronizador se comprueba enseguida. Los commits de datos
+  # del bot no coinciden con estos paths y no desencadenan un bucle.
+  push:
+    branches: [main]
+    paths:
+      - sincronizar_licitaciones.py
+      - normalizar_nombres.py
+      - .github/workflows/actualizar-feed.yml
   workflow_dispatch:
     inputs:
       modo:
@@ -12,11 +20,10 @@ on:
           - incremental
           - auditoria_anual
   schedule:
-    # GitHub interpreta el cron en UTC. En horario de verano peninsular
-    # estas horas corresponden a las 09:00, 13:00, 17:00 y 21:00.
-    - cron: "0 7,11,15,19 * * *"
-    # Auditoría completa semanal: domingo a las 05:30 en verano.
-    - cron: "30 3 * * 0"
+    # UTC, minuto 17 para evitar saturación habitual al inicio de cada hora.
+    - cron: "17 7,11,15,19 * * *"
+    # Auditoría histórica semanal, domingo 03:47 UTC.
+    - cron: "47 3 * * 0"
 
 permissions:
   contents: write
@@ -43,6 +50,9 @@ jobs:
       - name: Instalar dependencias
         run: python -m pip install --disable-pip-version-check pandas openpyxl requests
 
+      - name: Validar sincronización independiente y reglas del catálogo
+        run: python -m unittest -q test_fuentes_independientes test_sincronizacion_auditoria test_municipios_ejecucion test_normalizar_nombres
+
       - name: Determinar tipo de comprobacion
         id: modo
         shell: bash
@@ -54,7 +64,7 @@ jobs:
           if [ "$EVENTO" = "workflow_dispatch" ] && [ "$MODO_MANUAL" = "auditoria_anual" ]; then
             echo "argumento=--desde-inicio" >> "$GITHUB_OUTPUT"
             echo "nombre=auditoria histórica desde 2025" >> "$GITHUB_OUTPUT"
-          elif [ "$CRON_ACTUAL" = "30 3 * * 0" ]; then
+          elif [ "$CRON_ACTUAL" = "47 3 * * 0" ]; then
             echo "argumento=--desde-inicio" >> "$GITHUB_OUTPUT"
             echo "nombre=auditoria histórica desde 2025" >> "$GITHUB_OUTPUT"
           else
@@ -62,19 +72,15 @@ jobs:
             echo "nombre=sincronizacion incremental" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Ejecutar sincronizacion con reintentos
+      - name: Descargar ordinarias y menores de forma independiente
         shell: bash
         env:
           ARGUMENTO: ${{ steps.modo.outputs.argumento }}
         run: |
-          esperas=(0 120 300)
-          for indice in "${!esperas[@]}"; do
-            espera=${esperas[$indice]}
-            if [ "$espera" -gt 0 ]; then sleep "$espera"; fi
-            if python sincronizar_licitaciones.py $ARGUMENTO; then exit 0; fi
-          done
-          echo "La Plataforma no pudo sincronizarse tras tres intentos." >&2
-          exit 1
+          set -euo pipefail
+          args=()
+          if [ "$ARGUMENTO" = "--desde-inicio" ]; then args+=(--desde-inicio); fi
+          python sincronizar_licitaciones.py "${args[@]}"
 
       - name: Validar integridad de la base
         shell: bash
@@ -96,6 +102,9 @@ jobs:
           metadata = json.loads(open("sync_metadata.json", encoding="utf-8").read())
           resultado = metadata.get("feed_incremental_ultima_ejecucion", {})
           conciliacion = resultado.get("conciliacion", {})
+          fuentes = resultado.get("estado_fuentes", {})
+          if set(fuentes) != {"perfil_plataforma", "contrato_menor"}:
+              raise SystemExit("Falta el estado independiente de las fuentes.")
           print({
               "total": total,
               "duplicados": duplicados,
@@ -136,3 +145,27 @@ jobs:
           done
           echo "No se pudo publicar la base tras tres intentos." >&2
           exit 1
+
+
+      - name: Informar de la fecha y salud de cada fuente
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os
+          with open("sync_metadata.json", encoding="utf-8") as f:
+              metadata = json.load(f)
+          fuentes = metadata["estado_fuentes"]
+          lineas = ["### Fecha de datos por fuente", ""]
+          for clave, etiqueta in (("perfil_plataforma", "Ordinarias"), ("contrato_menor", "Menores")):
+              ficha = fuentes[clave]
+              marca = ficha.get("fecha_publicada_efectiva") or "sin fecha verificada"
+              estado = ficha["estado"]
+              ultima = ficha.get("ultima_entrada_en_base") or "sin registros"
+              lineas.append(f"- **{etiqueta}**: {estado}; cabecera de fuente {marca}; última actualización real en base {ultima}; {ficha['total_en_base']} registros; comprobada {ficha['consultada_en']}.")
+              if estado in {"error", "retroceso", "atrasada"}:
+                  print(f"::warning::{etiqueta}: {estado}. Última fecha publicada: {marca}.")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("\n".join(lineas) + "\n")
+          if not any(ficha["aplicable"] for ficha in fuentes.values()):
+              raise SystemExit("No pudo aplicarse ninguna fuente; se conserva el catálogo anterior.")
+          PY

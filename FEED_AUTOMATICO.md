@@ -4,8 +4,8 @@ La sincronización incorpora las familias CPV 71 y CPV 45 para la Comunitat
 Valenciana, tanto en licitaciones ordinarias como en contratos menores.
 
 El feed reciente se descarga y valida mediante GitHub Actions con el cron UTC
-`0 7,11,15,19 * * *`. Durante el horario de verano peninsular corresponde a
-las 09:00, 13:00, 17:00 y 21:00 en España.
+`17 7,11,15,19 * * *`. Durante el horario de verano peninsular corresponde a
+las 09:17, 13:17, 17:17 y 21:17 en España.
 
 `actualizar_feed_cache.py` descarga hasta cuatro páginas ATOM, valida todas las
 respuestas y genera `feed_cache/feed.json`. Los archivos existentes solo se
@@ -45,3 +45,19 @@ oficial, usa su nombre y provincia del INE, antes del recurso al ayuntamiento.
 Los homónimos sin contexto geográfico y los ámbitos sin un único municipio no
 se asignan automáticamente. Se distingue el título de la información oficial
 de ejecución y de la sede del contratante.
+
+## Recuperación independiente y diagnóstico
+
+La base principal consulta las fuentes ordinaria y menor en paralelo, con
+reintentos por página y presupuestos de hasta 100 minutos por fuente en modo
+incremental y 160 en auditoría histórica. Solo se aplica una lectura cuando
+la paginación alcanza el punto de corte; si falla una fuente, la otra puede
+actualizarse. No se avanza el checkpoint de la que falla. El cron se escalona
+fuera del inicio de hora; la auditoría semanal queda el domingo 03:47 UTC.
+
+`estado_fuentes` documenta consulta, cabecera, última entrada leída, última
+actualización efectiva de registros en SQLite y número de filas por origen.
+La cabecera oficial no equivale a la fecha del último expediente incluido.
+El resumen de Actions avisa de retrasos, errores o retrocesos, y el run falla
+si ninguna fuente fue aplicable. La publicación conserva el catálogo previo
+de la fuente no disponible.

@@ -8,6 +8,7 @@ import time
 import unicodedata
 import xml.etree.ElementTree as ET
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -40,6 +41,9 @@ FEED_CONTRATOS_MENORES_URL = (
 )
 SOLAPE_HORAS = 48
 MAX_PAGINAS_SEGURIDAD = 5000
+HORAS_ALERTA_FUENTE = 48
+LIMITE_INCREMENTAL_SEGUNDOS = 100 * 60
+LIMITE_AUDITORIA_SEGUNDOS = 160 * 60
 INICIO_HISTORICO = {
     "perfil_plataforma": datetime(2025, 1, 1, tzinfo=ZoneInfo("UTC")),
     "contrato_menor": datetime(2025, 1, 1, tzinfo=ZoneInfo("UTC")),
@@ -147,7 +151,9 @@ def fecha_relevante_registro(fila: dict[str, object]) -> datetime | None:
     return next((fecha for fecha in map(fecha_utc, candidatos) if fecha), None)
 
 
-def descargar_pagina(url: str) -> tuple[bytes, ET.Element, str]:
+def descargar_pagina(
+    url: str, limite_monotono: float | None = None,
+) -> tuple[bytes, ET.Element, str]:
     if urlparse(url).hostname not in DOMINIOS_PERMITIDOS:
         raise RuntimeError("El feed enlaza a un dominio no permitido.")
     variantes = [url]
@@ -171,8 +177,11 @@ def descargar_pagina(url: str) -> tuple[bytes, ET.Element, str]:
     }
     for ronda in range(2):
         for candidata in variantes:
+            presupuesto = 45 if limite_monotono is None else limite_monotono - time.monotonic()
+            if presupuesto <= 0:
+                raise RuntimeError("La descarga de esta fuente agotó su tiempo máximo.")
             try:
-                respuesta = requests.get(candidata, headers=cabeceras, timeout=45)
+                respuesta = requests.get(candidata, headers=cabeceras, timeout=min(45, presupuesto))
                 respuesta.raise_for_status()
                 contenido = respuesta.content
                 if b"Web Application Firewall" in contenido[:4096]:
@@ -514,7 +523,9 @@ def descargar_incremento(
     checkpoint: datetime,
     feed_url: str = FEED_URL,
     origen: str = "perfil_plataforma",
+    presupuesto_segundos: int = LIMITE_INCREMENTAL_SEGUNDOS,
 ):
+    limite_monotono = time.monotonic() + presupuesto_segundos
     limite = checkpoint - timedelta(hours=SOLAPE_HORAS)
     siguiente = feed_url
     visitadas: set[str] = set()
@@ -527,9 +538,11 @@ def descargar_incremento(
         if siguiente in visitadas:
             raise RuntimeError("La paginacion oficial contiene un ciclo.")
         visitadas.add(siguiente)
-        _, raiz, url_real = descargar_pagina(siguiente)
+        _, raiz, url_real = descargar_pagina(siguiente, limite_monotono)
         if fecha_feed is None:
             fecha_feed = raiz.findtext("atom:updated", namespaces=NAMESPACES)
+            if fecha_utc(fecha_feed) is None:
+                raise RuntimeError("El primer ATOM no contiene una fecha de fuente válida.")
 
         fechas_pagina = []
         for entrada in raiz.findall("atom:entry", NAMESPACES):
@@ -541,7 +554,7 @@ def descargar_incremento(
                 if fecha:
                     fechas_pagina.append(fecha)
         bajas_pagina = bajas_desde_pagina(raiz)
-        bajas.extend(bajas_pagina)
+        bajas.extend(baja | {"origen": origen} for baja in bajas_pagina)
         fechas_pagina.extend(
             fecha
             for fecha in (fecha_utc(baja.get("fecha_actualizacion")) for baja in bajas_pagina)
@@ -558,6 +571,45 @@ def descargar_incremento(
             raise RuntimeError("Se alcanzo el limite de seguridad de paginacion.")
 
     return filas, bajas, paginas, fecha_feed
+
+
+def consultar_fuente(origen, feed_url, checkpoint, marca_anterior, presupuesto_segundos):
+    """No aplica páginas parciales y distingue fecha de la fuente de hora de consulta."""
+    intento = datetime.now(ZoneInfo("Europe/Madrid"))
+    anterior = fecha_utc(marca_anterior)
+    ficha = {
+        "consultada_en": intento.isoformat(),
+        "fecha_publicada_anterior": marca_anterior,
+        "fecha_fuente_recibida": None,
+        "estado": "error",
+        "aplicable": False,
+    }
+    try:
+        datos = descargar_incremento(
+            checkpoint, feed_url=feed_url, origen=origen,
+            presupuesto_segundos=presupuesto_segundos,
+        )
+        marca_leida = datos[3]
+        leida = fecha_utc(marca_leida)
+        if leida is None or leida > intento + timedelta(hours=2):
+            raise RuntimeError("La fuente devolvió una marca de fecha ausente o incoherente.")
+    except (RuntimeError, requests.RequestException, ET.ParseError) as error:
+        ficha["motivo"] = " ".join(str(error).split())[:500]
+        return ficha, None
+    ficha["fecha_fuente_recibida"] = marca_leida
+    ficha["horas_desde_fuente"] = round(max(0, (intento - leida).total_seconds() / 3600), 1)
+    if anterior and leida < anterior:
+        ficha.update(estado="retroceso", motivo="La fuente devolvió una fecha anterior a la ya publicada.")
+        return ficha, None
+    estado = "atrasada" if ficha["horas_desde_fuente"] >= HORAS_ALERTA_FUENTE else (
+        "sin_avance" if anterior and leida == anterior else "actualizada"
+    )
+    marcas = [fila.get("fecha_actualizacion") for fila in (*datos[0], *datos[1])]
+    validas = [marca for marca in marcas if fecha_utc(marca) is not None]
+    ultima = max(validas, key=fecha_utc) if validas else None
+    ficha.update(estado=estado, aplicable=True, paginas=len(datos[2]),
+                 versiones_leidas=len(datos[0]), ultima_entrada_leida=ultima)
+    return ficha, datos
 
 
 def inicializar_esquema(conexion: sqlite3.Connection) -> None:
@@ -627,6 +679,7 @@ MOTIVOS_CUARENTENA = {
 def reincorporar_cuarentena_incompleta(
     conexion: sqlite3.Connection,
     maestro: dict[str, dict[str, object]],
+    origenes: set[str] | None = None,
 ) -> int:
     filas = conexion.execute(
         "SELECT id, origen, datos_json FROM cuarentena_licitaciones "
@@ -634,6 +687,11 @@ def reincorporar_cuarentena_incompleta(
     ).fetchall()
     reincorporadas = 0
     for lic_id, origen, datos_json in filas:
+        if origenes is not None and origen not in origenes:
+            continue
+        registro = conexion.execute("SELECT origen FROM licitaciones WHERE id=?", (lic_id,)).fetchone()
+        if registro and registro[0] != origen:
+            continue
         try:
             fila = json.loads(datos_json)
         except (TypeError, ValueError):
@@ -759,12 +817,9 @@ def sincronizar(
     desde_inicio: bool = False,
 ) -> dict[str, object]:
     maestro = cargar_maestro()
+    metadata = leer_metadata(metadata_path)
     with sqlite3.connect(db_path) as conexion:
         inicializar_esquema(conexion)
-        reincorporadas_incompletas = reincorporar_cuarentena_incompleta(
-            conexion, maestro
-        )
-        conexion.commit()
         checkpoint = obtener_checkpoint(
             conexion,
             metadata_path,
@@ -783,29 +838,52 @@ def sincronizar(
             dias_iniciales=2,
             inicio_historico=INICIO_HISTORICO["contrato_menor"],
         )
-        filas, bajas, paginas, fecha_feed = descargar_incremento(checkpoint)
-        filas_menores, bajas_menores, paginas_menores, fecha_feed_menores = (
-            descargar_incremento(
-                checkpoint_menores,
-                feed_url=FEED_CONTRATOS_MENORES_URL,
-                origen="contrato_menor",
-            )
-        )
-        filas.extend(filas_menores)
-        bajas.extend(bajas_menores)
-        paginas.extend(paginas_menores)
+        presupuesto = LIMITE_AUDITORIA_SEGUNDOS if desde_inicio else LIMITE_INCREMENTAL_SEGUNDOS
+        parametros = {
+            "perfil_plataforma": (FEED_URL, checkpoint, metadata.get("feed_incremental_actualizado_hasta")),
+            "contrato_menor": (FEED_CONTRATOS_MENORES_URL, checkpoint_menores, metadata.get("feed_menores_actualizado_hasta")),
+        }
+        with ThreadPoolExecutor(max_workers=2) as descargas:
+            futuros = {
+                origen: descargas.submit(consultar_fuente, origen, *args, presupuesto)
+                for origen, args in parametros.items()
+            }
+            consultas = {origen: futuro.result() for origen, futuro in futuros.items()}
 
-        # Una misma sindicacion puede contener varias versiones del mismo ID.
-        ultimas: dict[str, dict[str, object]] = {}
+        estado_fuentes = {origen: resultado[0] for origen, resultado in consultas.items()}
+        origenes_ok = {origen for origen, resultado in consultas.items() if resultado[1] is not None}
+        reincorporadas_incompletas = (
+            reincorporar_cuarentena_incompleta(conexion, maestro, origenes_ok) if origenes_ok else 0
+        )
+        filas, bajas, paginas = [], [], []
+        for origen in parametros:
+            datos = consultas[origen][1]
+            if datos is None:
+                continue
+            filas.extend(fila | {"origen": origen} for fila in datos[0])
+            bajas.extend(baja | {"origen": origen} for baja in datos[1])
+            paginas.extend(datos[2])
+        fecha_feed = (estado_fuentes["perfil_plataforma"]["fecha_fuente_recibida"]
+                      if "perfil_plataforma" in origenes_ok else metadata.get("feed_incremental_actualizado_hasta"))
+        fecha_feed_menores = (estado_fuentes["contrato_menor"]["fecha_fuente_recibida"]
+                              if "contrato_menor" in origenes_ok else metadata.get("feed_menores_actualizado_hasta"))
+        estado_fuentes["perfil_plataforma"]["fecha_publicada_efectiva"] = fecha_feed
+        estado_fuentes["contrato_menor"]["fecha_publicada_efectiva"] = fecha_feed_menores
+
+        # Conciliar versiones por fuente. Una fuente nunca pisa ni da de baja la otra.
+        ultimas = {}
+        sin_id = 0
         for fila in filas:
             lic_id = str(fila.get("id") or "").strip()
             if not lic_id:
+                sin_id += 1
                 continue
-            anterior = ultimas.get(lic_id)
-            if anterior is None or str(fila.get("fecha_actualizacion") or "") >= str(
-                anterior.get("fecha_actualizacion") or ""
-            ):
-                ultimas[lic_id] = fila
+            clave = (fila["origen"], lic_id)
+            anterior = ultimas.get(clave)
+            marca = fecha_utc(fila.get("fecha_actualizacion"))
+            previa = fecha_utc(anterior.get("fecha_actualizacion")) if anterior else None
+            if anterior is None or marca and (previa is None or marca >= previa):
+                ultimas[clave] = fila
 
         insertadas = 0
         actualizadas = 0
@@ -822,6 +900,10 @@ def sincronizar(
                 f"SELECT {','.join(COLUMNAS_FUENTE)} FROM licitaciones WHERE id = ?",
                 (lic_id,),
             ).fetchone()
+            if existente and existente[COLUMNAS_FUENTE.index("origen")] != fila["origen"]:
+                descartadas += 1
+                motivos_descarte["identificador_de_otra_fuente"] += 1
+                continue
             if heredar_ubicacion_anterior(fila, existente):
                 ubicaciones_heredadas += 1
 
@@ -885,7 +967,8 @@ def sincronizar(
             if not lic_id:
                 continue
             existente = conexion.execute(
-                "SELECT estado, fecha_actualizacion FROM licitaciones WHERE id = ?", (lic_id,)
+                "SELECT estado, fecha_actualizacion FROM licitaciones WHERE id = ? AND origen = ?",
+                (lic_id, baja["origen"]),
             ).fetchone()
             if not existente:
                 continue
@@ -903,7 +986,7 @@ def sincronizar(
             )
             bajas_aplicadas += 1
 
-        nombres_normalizados = normalizar_catalogo(conexion)
+        nombres_normalizados = normalizar_catalogo(conexion, origenes=origenes_ok) if origenes_ok else {}
         conexion.commit()
         total = conexion.execute("SELECT COUNT(*) FROM licitaciones").fetchone()[0]
         duplicados = conexion.execute(
@@ -912,6 +995,16 @@ def sincronizar(
         cuarentena_total = conexion.execute(
             "SELECT COUNT(*) FROM cuarentena_licitaciones"
         ).fetchone()[0]
+        for origen, ficha in estado_fuentes.items():
+            ultima = conexion.execute(
+                "SELECT fecha_actualizacion FROM licitaciones WHERE origen = ? "
+                "AND julianday(fecha_actualizacion) IS NOT NULL "
+                "ORDER BY julianday(fecha_actualizacion) DESC LIMIT 1", (origen,)
+            ).fetchone()
+            ficha["ultima_entrada_en_base"] = ultima[0] if ultima else None
+            ficha["total_en_base"] = conexion.execute(
+                "SELECT COUNT(*) FROM licitaciones WHERE origen = ?", (origen,)
+            ).fetchone()[0]
     conexion.close()
 
     ahora = datetime.now(ZoneInfo("Europe/Madrid")).isoformat()
@@ -948,22 +1041,24 @@ def sincronizar(
         "total": total,
         "duplicados": duplicados,
         "feed_menores_actualizado": fecha_feed_menores,
-        "versiones_menores_leidas": len(filas_menores),
+        "versiones_sin_id": sin_id,
+        "versiones_menores_leidas": estado_fuentes["contrato_menor"].get("versiones_leidas", 0),
+        "estado_fuentes": estado_fuentes,
     }
     if guardar_metadata:
-        metadata = leer_metadata(metadata_path)
-        metadata.update(
-            {
-                "feed_incremental_sincronizado_en": ahora,
-                "feed_incremental_actualizado_hasta": fecha_feed,
-                "feed_incremental_ultima_ejecucion": resultado,
-                "feed_menores_sincronizado_en": ahora,
-                "feed_menores_actualizado_hasta": fecha_feed_menores,
-            }
-        )
-        metadata_path.write_text(
-            json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        for origen, prefijo in (("perfil_plataforma", "feed_incremental"), ("contrato_menor", "feed_menores")):
+            if origen in origenes_ok:
+                metadata[f"{prefijo}_sincronizado_en"] = ahora
+                ficha = estado_fuentes[origen]
+                metadata[f"{prefijo}_actualizado_hasta"] = ficha["fecha_fuente_recibida"]
+                if ficha.get("ultima_entrada_leida"):
+                    metadata[f"{prefijo}_ultima_entrada"] = ficha["ultima_entrada_leida"]
+            metadata[f"{prefijo}_ultima_entrada_en_base"] = estado_fuentes[origen]["ultima_entrada_en_base"]
+        metadata["feed_incremental_ultima_ejecucion"] = resultado
+        metadata["estado_fuentes"] = estado_fuentes
+        temporal = metadata_path.with_name(metadata_path.name + ".tmp")
+        temporal.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temporal.replace(metadata_path)
     return resultado
 
 

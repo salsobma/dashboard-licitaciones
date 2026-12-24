@@ -371,7 +371,7 @@ class SincronizacionAuditableTest(unittest.TestCase):
             por_nuts["codigo_nuts"] = "ES523"
             sin_ubicacion = fila_base("nuevo-sin-ubicacion")
 
-            def descarga(_checkpoint, feed_url=sync.FEED_URL, origen="perfil_plataforma"):
+            def descarga(_checkpoint, feed_url=sync.FEED_URL, origen="perfil_plataforma", **_):
                 if origen == "contrato_menor":
                     return [], [], [], "2026-08-21T10:00:00+02:00"
                 return [heredada, por_nuts, sin_ubicacion], [], [], "2026-08-21T10:00:00+02:00"
