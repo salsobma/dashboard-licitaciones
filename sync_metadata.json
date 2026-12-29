@@ -101,7 +101,7 @@
       "ultima_entrada_leida": "2026-12-28T20:03:00.665+01:00",
       "fecha_publicada_efectiva": "2026-12-28T20:13:08.441+01:00",
       "ultima_entrada_en_base": "2026-12-28T18:43:17.318+01:00",
-      "total_en_base": 11275
+      "total_en_base": 11308
     },
     "contrato_menor": {
       "consultada_en": "2026-12-29T16:48:43.614237+01:00",
@@ -115,7 +115,16 @@
       "ultima_entrada_leida": "2026-12-29T01:02:30.276+01:00",
       "fecha_publicada_efectiva": "2026-12-29T03:15:36.999+01:00",
       "ultima_entrada_en_base": "2026-12-28T18:52:36.414+01:00",
-      "total_en_base": 11661
+      "total_en_base": 11690
     }
+  },
+  "recuperacion_historica_2025": {
+    "fecha": "2026-12-29T21:23:57.319075+00:00",
+    "base_anterior": 22936,
+    "base_resultante": 22998,
+    "ordinarias_recuperadas": 33,
+    "menores_recuperados": 29,
+    "menores_en_cuarentena": 1,
+    "criterio": "Última versión oficial de archivos 2025/2026, sin duplicados, sin alteración de registros previos; ubicación contradictoria conservada en cuarentena."
   }
 }
