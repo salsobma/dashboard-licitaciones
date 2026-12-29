@@ -1,0 +1,31 @@
+name: Validar recuperación histórica en rama aislada
+on:
+  push:
+    branches: [auditoria-recuperacion-2025-20261229]
+    paths: ['.github/workflows/recuperacion-historica-20261229.yml']
+permissions:
+  contents: write
+concurrency:
+  group: recuperacion-historica-20261229
+  cancel-in-progress: false
+jobs:
+  validar:
+    if: github.ref == 'refs/heads/auditoria-recuperacion-2025-20261229'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Aplicar y verificar recuperación
+        run: python auditoria_recuperacion_2025.py
+      - name: Publicar solo en rama de auditoría
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = "auditoria-recuperacion-2025-20261229"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- licitaciones.db sync_metadata.json
+          git commit -m "Recupera 62 expedientes históricos validados y conserva un caso en cuarentena"
+          git push origin HEAD:refs/heads/auditoria-recuperacion-2025-20261229
